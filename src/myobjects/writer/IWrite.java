@@ -4,6 +4,7 @@ import java.io.*;
 import java.lang.reflect.*;
 import myobjects.inserable.*;
 import java.text.*;
+import java.nio.file.*;
 
 public class IWrite{
     File file;
@@ -40,6 +41,32 @@ public class IWrite{
             write(s);
         }
         return true;
+    }
+
+    /** Replace a complete table only after all records have been serialized. */
+    public void replaceObjects(Object[] rows) throws Exception {
+        if (rows.length == 0) throw new IOException("Missing internal table record");
+        String internalRecord;
+        try (BufferedReader reader = new BufferedReader(new FileReader(file))) {
+            internalRecord = reader.readLine();
+        }
+        if (internalRecord == null) throw new IOException("Missing internal table record");
+        Path target = file.toPath().toAbsolutePath();
+        Path temporary = Files.createTempFile(target.getParent(), ".harenasql-", ".tmp");
+        try {
+            IWrite writer = new IWrite(temporary.toString());
+            writer.write(internalRecord);
+            for (int i = 1; i < rows.length; i++) {
+                if (!writer.InsertObject(rows[i])) throw new IOException("Record cannot be written");
+            }
+            try {
+                Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } finally {
+            Files.deleteIfExists(temporary);
+        }
     }
 
     public void set_b(boolean f){

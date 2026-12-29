@@ -8,6 +8,8 @@ import myobjects.database.Database;
 import myobjects.dual.Dual;
 import myobjects.writer.*;
 import java.text.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public class Query {
     Database db;
@@ -67,6 +69,14 @@ public class Query {
             return "no database selected";
         }
         
+        if (this.sql.matches("(?i)^(update|delete)(?: .*|$)")) {
+            try {
+                return modifyRows();
+            } catch (IllegalArgumentException e) {
+                return "Erreur : " + e.getMessage();
+            }
+        }
+
         if(this.sql.contains("select") && this.sql.contains("from")) {
             this.sql = this.sql.replaceAll(", ",",");
             String temp = this.sql.replace("select ","");
@@ -90,19 +100,9 @@ public class Query {
                     Object[] all = tab.getObjects();
                     Vector<Object> matches = new Vector<Object>();
                     matches.add(all[0]); // Ligne technique conservée hors de l'affichage.
+                    List<List<Condition>> conditions = parseConditions(instance.getClass(), condition);
                     for (int row = 1; row < all.length; row++) {
-                        boolean accepted = false;
-                        for (String alternative : condition.split(" or ")) {
-                            boolean conjunction = true;
-                            for (String term : alternative.split(" and ")) {
-                                String[] pair = term.trim().split("\\s*=\\s*", 2);
-                                if (pair.length != 2) return "syntaxe error near 'where'";
-                                Object[] sample = {all[row]};
-                                conjunction &= find(pair[0].trim(), pair[1].trim(), sample).length > 0;
-                            }
-                            accepted |= conjunction;
-                        }
-                        if (accepted) matches.add(all[row]);
+                        if (matchesConditions(all[row], conditions)) matches.add(all[row]);
                     }
                     tab = new Tableau(matches.toArray());
                 }
@@ -337,6 +337,139 @@ public class Query {
             res = "1 line insert";
         } else res = "syntaxe unknown";
         return res;
+    }
+
+    /** UPDATE and DELETE reuse the same equality filters as SELECT. */
+    private String modifyRows() throws Exception {
+        boolean update = sql.regionMatches(true, 0, "update", 0, 6);
+        String syntax = update ? "update <table> set <column>=<value> [where <condition>]"
+                               : "delete from <table> [where <condition>]";
+        Pattern pattern = Pattern.compile(update
+                ? "(?i)^update ([A-Za-z][A-Za-z0-9_]*) set (.+)$"
+                : "(?i)^delete from ([A-Za-z][A-Za-z0-9_]*)(?: where (.*))?$");
+        Matcher statement = pattern.matcher(sql);
+        if (!statement.matches()) throw new IllegalArgumentException("Expected: " + syntax);
+        String name = statement.group(1);
+        if (!db.isthisTableExists(name)) return "table " + name + " doesn't exist";
+        Class<?> type = Class.forName(db.getNom() + "." + name);
+        String condition;
+        Map<Field, Object> assignments = new LinkedHashMap<Field, Object>();
+        if (update) {
+            String[] parts = statement.group(2).split("(?i) where(?: |$)", 2);
+            condition = parts.length == 2 ? parts[1] : null;
+            for (String assignment : parts[0].split(",", -1)) {
+                String[] pair = assignment.trim().split("=", 2);
+                if (pair.length != 2) throw new IllegalArgumentException("Expected: " + syntax);
+                Field field = column(type, pair[0].trim());
+                if (assignments.containsKey(field))
+                    throw new IllegalArgumentException("Duplicate column: " + field.getName());
+                assignments.put(field, parseValue(field, pair[1].trim()));
+            }
+        } else {
+            condition = statement.group(2);
+        }
+        // Validate all assignments and predicates before touching any records.
+        List<List<Condition>> conditions = parseConditions(type, condition);
+        String path = db.getNom() + "/" + name + ".data";
+        Object[] rows = new IRead(type.newInstance(), path).read();
+        if (rows.length == 0) throw new IllegalArgumentException("Missing internal table record");
+        List<Object> result = new ArrayList<Object>();
+        result.add(rows[0]); // Never update or delete the internal record.
+        int affected = 0;
+        for (int i = 1; i < rows.length; i++) {
+            if (matchesConditions(rows[i], conditions)) {
+                affected++;
+                if (!update) continue;
+                for (Map.Entry<Field, Object> assignment : assignments.entrySet())
+                    assignment.getKey().set(rows[i], assignment.getValue());
+            }
+            result.add(rows[i]);
+        }
+        if (affected > 0) new IWrite(path).replaceObjects(result.toArray());
+        return affected + (affected == 1 ? " row " : " rows ") + (update ? "updated" : "deleted");
+    }
+
+    private Field column(Class<?> type, String name) {
+        try {
+            Field field = type.getDeclaredField(name);
+            field.setAccessible(true);
+            return field;
+        } catch (NoSuchFieldException e) {
+            throw new IllegalArgumentException("Unknown column: " + name);
+        }
+    }
+
+    private Object parseValue(Field field, String value) {
+        if (value.isEmpty() || value.contains("#!#"))
+            throw new IllegalArgumentException("Invalid value for column: " + field.getName());
+        try {
+            Class<?> type = field.getType();
+            if (type == String.class) {
+                if (value.equals("null")) throw new IllegalArgumentException("Invalid string value");
+                return value;
+            }
+            if (type == int.class) return Integer.valueOf(value);
+            if (type == double.class) {
+                double number = Double.parseDouble(value);
+                if (Double.isNaN(number) || Double.isInfinite(number))
+                    throw new IllegalArgumentException("Invalid number");
+                return number;
+            }
+            if (type == Date.class) {
+                SimpleDateFormat format = new SimpleDateFormat("yyyy-MM-dd");
+                format.setLenient(false);
+                if (!value.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}"))
+                    throw new IllegalArgumentException("Expected YYYY-MM-DD");
+                return format.parse(value);
+            }
+        } catch (IllegalArgumentException | ParseException e) {
+            throw new IllegalArgumentException("Invalid value for column: " + field.getName());
+        }
+        throw new IllegalArgumentException("Unsupported column type: " + field.getName());
+    }
+
+    private List<List<Condition>> parseConditions(Class<?> type, String condition) {
+        List<List<Condition>> alternatives = new ArrayList<List<Condition>>();
+        if (condition == null) return alternatives;
+        if (condition.trim().isEmpty()) throw new IllegalArgumentException("Expected condition after where");
+        for (String alternative : condition.trim().split("(?i)\\s+or(?:\\s+|$)", -1)) {
+            List<Condition> conjunction = new ArrayList<Condition>();
+            for (String term : alternative.split("(?i)\\s+and(?:\\s+|$)", -1)) {
+                String[] pair = term.trim().split("=", 2);
+                if (pair.length != 2) throw new IllegalArgumentException("Expected column=value in where");
+                Field field = column(type, pair[0].trim());
+                conjunction.add(new Condition(field, parseValue(field, pair[1].trim())));
+            }
+            alternatives.add(conjunction);
+        }
+        return alternatives;
+    }
+
+    private boolean matchesConditions(Object row, List<List<Condition>> alternatives) throws Exception {
+        if (alternatives.isEmpty()) return true;
+        for (List<Condition> conjunction : alternatives) {
+            boolean matches = true;
+            for (Condition condition : conjunction) {
+                Object actual = condition.field.get(row);
+                Object expected = condition.value;
+                if (actual instanceof String) matches &= ((String) actual).equalsIgnoreCase((String) expected);
+                else if (actual instanceof Number)
+                    matches &= ((Number) actual).doubleValue() == ((Number) expected).doubleValue();
+                else matches &= Objects.equals(actual, expected);
+            }
+            if (matches) return true;
+        }
+        return false;
+    }
+
+    private static class Condition {
+        final Field field;
+        final Object value;
+
+        Condition(Field field, Object value) {
+            this.field = field;
+            this.value = value;
+        }
     }
 
     public boolean checkType(String s) {

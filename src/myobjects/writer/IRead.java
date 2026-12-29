@@ -44,7 +44,7 @@ public class IRead{
             throw e;
         }
         catch(IOException e){
-            e.printStackTrace();
+            throw e;
         }
         Object[] tableaux = v.toArray();
         return tableaux;
