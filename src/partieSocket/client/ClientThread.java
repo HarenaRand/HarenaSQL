@@ -12,7 +12,14 @@ public class ClientThread extends Thread {
         try {
             BufferedReader input = new BufferedReader(new InputStreamReader(socket.getInputStream(), "UTF-8"));
             String line;
-            while ((line = input.readLine()) != null) System.out.println(line);
+            while ((line = input.readLine()) != null) {
+                if (line.equals("[HarenaSQL]>")) {
+                    System.out.print(line + " ");
+                    System.out.flush();
+                } else {
+                    System.out.println(line);
+                }
+            }
         } catch (IOException e) {
             if (!socket.isClosed()) System.err.println("Connexion terminée : " + e.getMessage());
         }

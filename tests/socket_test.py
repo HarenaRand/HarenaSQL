@@ -53,7 +53,12 @@ with tempfile.TemporaryDirectory(prefix='harenasql-socket-') as temp:
                                 input='use reseau\nselect * from Produit\nexit\n',
                                 capture_output=True, text=True, timeout=10)
         assert client.returncode == 0 and 'Fictif' in client.stdout, client.stdout + client.stderr
-        print('Socket et client Java : OK')
+        assert '[HarenaSQL]> database reseau selected\n' in client.stdout, repr(client.stdout)
+        assert '[HarenaSQL]>\n' not in client.stdout, repr(client.stdout)
+        assert client.stdout.endswith('[HarenaSQL]> '), repr(client.stdout)
+        assert (Path(temp) / 'db.db').is_file()
+        assert (Path(temp) / 'reseau/reseau.tb').is_file()
+        print('Socket, client Java et invite sur la même ligne : OK')
     finally:
         server.terminate()
         server.wait(timeout=5)

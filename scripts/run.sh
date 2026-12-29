@@ -1,11 +1,10 @@
 #!/bin/sh
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-case "${1:-console}" in
-    console) MAIN=Main ;;
+case "${1:-}" in
     server) MAIN=Server ;;
     client) MAIN=Client ;;
-    *) echo 'Usage : sh scripts/run.sh [console|server|client]' >&2; exit 2 ;;
+    *) echo 'Usage : sh scripts/run.sh [server|client]' >&2; exit 2 ;;
 esac
 sh "$ROOT/scripts/build.sh"
 if [ -n "${JAVA_HOME:-}" ]; then

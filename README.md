@@ -11,7 +11,7 @@ HarenaSQL est un projet pédagogique de base de données relationnelle écrit en
 - Filtrage par égalité avec `where`, `and` et `or`.
 - Tri croissant ou décroissant avec `order by` et sélection d'une plage avec `limite`.
 - Calculs `sum`, `avg`, `min` et `max` sur les colonnes numériques.
-- Console interactive et accès par un client Java connecté à un serveur TCP local.
+- Client Java interactif connecté à un serveur TCP local.
 
 Les tables sont représentées par des classes Java générées et compilées lors de leur création. Le moteur utilise la réflexion pour convertir les lignes stockées en objets et accéder à leurs colonnes.
 
@@ -23,19 +23,25 @@ Le projet utilise la bibliothèque standard Java. Aucune base de données extern
 
 ## Démarrage
 
-Depuis le dossier du projet :
+Depuis le dossier du projet, lancer le serveur dans un premier terminal :
 
 ```sh
-sh scripts/run.sh
+sh scripts/run.sh server
 ```
 
-Le script compile les sources dans `build/classes`, prépare le dossier `runtime/` et ouvre la console :
+Puis lancer le client dans un second terminal :
+
+```sh
+sh scripts/run.sh client
+```
+
+Les deux programmes sont lancés séparément. Le script compile les sources dans `build/classes` et prépare le dossier `runtime/`. Le serveur écoute sur `127.0.0.1:5000` et le client affiche l'invite sur la même ligne que la saisie :
 
 ```text
-[HarenaSQL]>
+[HarenaSQL]> show databases
 ```
 
-Saisir `exit` ou `quit` pour terminer. Pour compiler uniquement :
+Saisir `exit` ou `quit` pour fermer le client. `Ctrl+C` arrête le serveur. Pour compiler uniquement :
 
 ```sh
 sh scripts/build.sh
@@ -71,10 +77,10 @@ exit
 
 `limite 1 2` affiche les lignes 1 à 2 incluses. Les alias se placent immédiatement après le nom de colonne ou la fonction : `nom article`, `sum(prix) total`.
 
-Une démonstration utilisant uniquement des données fictives est fournie dans `examples/demo.sql`. Sur une installation neuve, l'exécuter avec :
+Une démonstration utilisant uniquement des données fictives est fournie dans `examples/demo.sql`. Sur une installation neuve, une fois le serveur lancé, l'exécuter dans un second terminal avec :
 
 ```sh
-sh scripts/run.sh < examples/demo.sql
+sh scripts/run.sh client < examples/demo.sql
 ```
 
 Pour relire une base existante lors d'une session suivante :
@@ -84,27 +90,14 @@ use boutique
 select * from Produit
 ```
 
-## Mode client/serveur
+## Sessions client
 
-Dans un premier terminal :
-
-```sh
-sh scripts/run.sh server
-```
-
-Dans un second terminal :
-
-```sh
-sh scripts/run.sh client
-```
-
-Le serveur écoute sur `127.0.0.1:5000`. Chaque connexion dispose de sa propre base active : commencer par `use boutique`, ou créer une base, puis saisir les requêtes comme dans la console. Les requêtes des clients sont exécutées successivement sur le stockage partagé. `exit` ferme le client ; `Ctrl+C` arrête le serveur.
+Chaque connexion dispose de sa propre base active : commencer par `use boutique`, ou créer une base, puis saisir les requêtes après l'invite `[HarenaSQL]> `. Les requêtes des clients sont exécutées successivement sur le stockage partagé.
 
 ## Organisation
 
 ```text
 src/
-  Main.java                 Console interactive
   Server.java               Serveur TCP local
   Client.java               Client terminal
   myobjects/
@@ -123,7 +116,7 @@ examples/demo.sql           Session de démonstration
 tests/                     Vérifications automatisées
 ```
 
-Les scripts créent `runtime/db.database` pour le catalogue des bases, puis un sous-dossier par base avec son catalogue `.table`, ses enregistrements `.data` et ses classes de tables `.class`. Les champs sont séparés par `#!#` dans les fichiers de stockage. Le premier enregistrement d'une table est réservé au fonctionnement interne du moteur.
+Les scripts créent `runtime/db.db` pour le catalogue des bases, puis un sous-dossier par base avec son catalogue `.tb`, ses enregistrements `.data` et ses classes de tables `.class`. Les champs sont séparés par `#!#` dans les fichiers de stockage. Le premier enregistrement d'une table est réservé au fonctionnement interne du moteur.
 
 `runtime/` et `build/` sont ignorés par Git. Pour sauvegarder les bases locales, copier `runtime/` dans un emplacement privé.
 

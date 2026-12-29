@@ -25,10 +25,10 @@ public class Database {
         if(exists(this.nom)) throw new Exception("la base existe");
         Path path = Paths.get(this.nom);
         Files.createDirectory(path);
-        Files.createFile(path.resolve(this.nom + ".table"));
-        this.iw = new IWrite("db.database");
-        //if(!new File("db.database").exists()){
-            //System.out.println(new File("db.database").exists());
+        Files.createFile(path.resolve(this.nom + ".tb"));
+        this.iw = new IWrite("db.db");
+        //if(!new File("db.db").exists()){
+            //System.out.println(new File("db.db").exists());
         //}
         iw.write(this.nom+"#!#");
     }
@@ -42,9 +42,9 @@ public class Database {
     }
 
     public boolean exists(String n) throws Exception{
-        File file = new File("db.database");
+        File file = new File("db.db");
         file.createNewFile();
-        IRead ir = new IRead(new Dual("Dual"),"db.database");
+        IRead ir = new IRead(new Dual("Dual"),"db.db");
         Object[] os = ir.read();
         for(int i = 0; i < os.length; i++) {
             if(((Dual)os[i]).getResultat().contentEquals(n)) {
@@ -55,7 +55,7 @@ public class Database {
     }
 
     public boolean isthisTableExists(String name) throws Exception{
-        IRead ir = new IRead(new Dual("Dual"),this.nom+"/"+this.nom+".table");
+        IRead ir = new IRead(new Dual("Dual"),this.nom+"/"+this.nom+".tb");
         Object[] os = ir.read();
         for(int i = 0; i < os.length; i++) {
             if(((Dual)os[i]).getResultat().contentEquals(name)) {
@@ -76,7 +76,7 @@ public class Database {
         for (String type : field)
             defaults.append(type.equals("Date") ? "1970-01-01" : "0").append("#!#");
         iw.write(defaults.toString());
-        this.iw = new IWrite(this.nom+"/"+this.nom+".table");
+        this.iw = new IWrite(this.nom+"/"+this.nom+".tb");
         iw.write(n+"#!#");
     }
 }

@@ -286,15 +286,15 @@ public class Query {
         } else if(this.sql.contains("show ") && (this.sql.contains(" databases") || this.sql.contains(" tables"))) {
             String titre = "";
             if(this.sql.contains("show databases")) {
-                new java.io.File("db.database").createNewFile();
-                ir = new IRead(new Dual("Dual"),"db.database");
+                new java.io.File("db.db").createNewFile();
+                ir = new IRead(new Dual("Dual"),"db.db");
                 titre = "databases";
                 
             } else if(this.sql.contains("show tables")) {
                 if(this.db == null) 
                     return "no database selected";
                 
-                ir = new IRead(new Dual("Dual"),this.db.getNom()+"/"+this.db.getNom()+".table");
+                ir = new IRead(new Dual("Dual"),this.db.getNom()+"/"+this.db.getNom()+".tb");
                 titre = "tables";
             }
             //f = (Dual[])ir.read();

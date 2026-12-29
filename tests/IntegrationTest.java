@@ -1,4 +1,6 @@
 import myobjects.query.Query;
+import java.nio.file.Files;
+import java.nio.file.Paths;
 
 /** Tests sur une base fictive, dans un répertoire temporaire. */
 public class IntegrationTest {
@@ -37,6 +39,12 @@ public class IntegrationTest {
         expect(query, "use verification", "selected");
         expect(query, "show tables", "0 row");
         expect(query, "create table Produit (String nom, double prix, int stock, Date ajout)", "table create");
+        if (!Files.isRegularFile(Paths.get("db.db"))
+                || !Files.isRegularFile(Paths.get("verification/verification.tb"))
+                || Files.exists(Paths.get("db.database"))
+                || Files.exists(Paths.get("verification/verification.table")))
+            throw new AssertionError("Extensions des catalogues incorrectes");
+        checks++;
         expect(query, "select * from Produit", "0 row");
         expect(query, "insert into Produit values (Clavier,49.90,12,2026-01-10)", "1 line insert");
         expect(query, "insert into Produit values (Souris,19.50,25,2026-01-11)", "1 line insert");

@@ -2,6 +2,7 @@
 /runtime/
 *.database
 *.table
+*.tb
 *.data
 /Test/
 /Harena/
