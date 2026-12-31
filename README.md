@@ -18,7 +18,7 @@ HarenaSQL is an educational relational database project written in Java. It prov
 - Run an interactive Java client with an ASCII welcome banner and project description.
 - Display each connecting client's IP address in the server terminal.
 
-Tables are represented by Java classes generated and compiled when each table is created. The engine uses reflection to convert stored rows into objects and access their columns.
+The SQL engine represents tables with Java classes generated and compiled when each table is created. It uses reflection to convert stored rows into objects and access their columns. The repository also provides a standalone binary storage API for Java applications.
 
 ## Requirements
 
@@ -127,6 +127,43 @@ Each command reports the number of rows updated or deleted. Column names, values
 
 Each connection has its own active database. Start with `use shop`, or create a database, then enter queries after the `[HarenaSQL]> ` prompt. Client queries are executed sequentially against the shared storage.
 
+## Binary storage API
+
+The `myobjects.storage` package provides a versioned, page-based storage engine with:
+
+- Self-describing table files containing an ordered schema and a file identifier.
+- Fixed 4 KiB pages, stable slots for live records, tombstones, and local compaction.
+- Schema-driven encoding of integers, doubles, UTF-8 strings, civil dates, and null values.
+- A shared, fixed-capacity Clock buffer pool with automatic pin release and dirty-page tracking.
+- Point reads, inserts, in-page updates, deletes, and streaming scans through `HeapTable`.
+- Explicit synchronization, normal-close persistence, and exclusive file ownership checks across JVMs.
+
+The storage API uses `Integer`, `Double`, `String`, and `java.time.LocalDate` values. Each table file stores its schema in page zero; data pages start at page one. A `RecordId` combines a file identifier, page number, and slot number. Compaction preserves live record addresses.
+
+Create a table file, register it with a shared pool, and access tuples through `HeapTable`. The following fragment belongs in a method that handles I/O exceptions, with imports from `myobjects.storage` and `java.nio.file.Paths`. It creates a new file in an existing directory:
+
+```java
+Schema schema = new Schema(
+    new Column("id", ColumnType.INT),
+    new Column("name", ColumnType.STRING)
+);
+try (BufferPoolManager pool = new BufferPoolManager(2)) {
+    pool.registerFile(DiskManager.create(Paths.get("products.data"), 100, schema));
+    HeapTable table = new HeapTable(pool, 100);
+    RecordId id = table.insert(new Tuple(1, "Keyboard"));
+    table.update(id, new Tuple(1, "Updated keyboard"));
+    try (HeapScan scan = table.scan()) {
+        while (scan.hasNext()) {
+            StoredTuple row = scan.next();
+            System.out.println(row.getRecordId() + " " + row.getTuple().get(1));
+        }
+    }
+    pool.flushAll();
+}
+```
+
+Use `DiskManager.open` to reopen an existing binary file. Successful registration transfers ownership of the file manager to the pool. Use page handles and scans with `try-with-resources`; the pool synchronizes and closes its registered files when it closes normally.
+
 ## Project structure
 
 ```text
@@ -137,7 +174,8 @@ src/
     query/                  Query parsing and execution
     database/               Database and table management
     classcreator/           Table class generation and compilation
-    writer/                 Record reading and writing
+    writer/                 Text record reading and writing
+    storage/                Binary pages, tuple codec, Clock cache, and heap tables
     table/                  Result formatting
     colonne/                Columns and aggregates
     comparaison/            Object comparison
@@ -150,7 +188,7 @@ images/screenshoot.png      Application screenshot
 tests/                      Automated checks
 ```
 
-The scripts create `runtime/db.db` as the database catalog, followed by a directory for each database containing its `.tb` table catalog, `.data` records, and `.class` table classes. Fields in the storage files are separated by `#!#`. The first record in a table is reserved for the engine's internal operation.
+The SQL launch scripts create `runtime/db.db` as the database catalog, followed by a directory for each database containing its `.tb` table catalog, `.data` records, and `.class` table classes. Fields in the storage files are separated by `#!#`. The first record in a table is reserved for the engine's internal operation.
 
 `runtime/` and `build/` are ignored by Git. To back up local databases, copy `runtime/` to a private location.
 
@@ -161,6 +199,14 @@ sh scripts/test.sh
 ```
 
 The tests use a fictional database in a temporary directory. They cover database and table creation, column types, inserts, updates, deletes, projections, filters, sorting, row ranges, aggregates, invalid input, catalog extensions, preservation of data after rejected statements, and reading persisted data in a second Java process.
+
+To run the binary storage suite independently of SQL and networking:
+
+```sh
+sh scripts/test-storage.sh
+```
+
+The suite checks page layouts, tuple encoding, fragmentation, cache pinning, dirty eviction, injected I/O failures, and file locking. It also runs reproducible mixed workloads on three tables with one-, two-, and three-frame pools, reopening them in fresh JVMs and comparing their bytes and tuples with reference data. Every test file is created in a temporary directory that the script removes afterward.
 
 To test the server and Java client as well, install Python 3 and make sure port `5000` is available. The test uses the `harenasql.host` property to run on `127.0.0.1` independently of the configured addresses. It also checks network updates and deletes, the welcome banner, prompt formatting, and client IP logs:
 
