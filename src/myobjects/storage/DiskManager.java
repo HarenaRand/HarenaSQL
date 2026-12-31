@@ -6,9 +6,12 @@ import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
 import java.nio.channels.OverlappingFileLockException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.HashSet;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * Owns one exclusively locked table file. Page zero stores its schema and id;
@@ -16,6 +19,10 @@ import java.util.Objects;
  * Public I/O operations are serialized within this manager.
  */
 public final class DiskManager implements PageStore {
+    // Some systems release a process's file locks when ANY channel for that file
+    // closes. Reject duplicate opens before creating such a second channel.
+    // Access is guarded by DiskManager.class, including factory and close paths.
+    private static final Set<Path> OPEN_FILES = new HashSet<Path>();
     private final Path path;
     private final FileChannel channel;
     private final TableFileHeader header;
@@ -28,7 +35,7 @@ public final class DiskManager implements PageStore {
     }
 
     /** Never overwrites an existing file. The caller assigns a unique table id. */
-    public static DiskManager create(Path path, int fileId, Schema schema) throws IOException {
+    public static synchronized DiskManager create(Path path, int fileId, Schema schema) throws IOException {
         Objects.requireNonNull(path, "path");
         TableFileHeader header = new TableFileHeader(fileId, schema);
         byte[] bytes = header.encode(); // Validate metadata before creating anything.
@@ -40,7 +47,9 @@ public final class DiskManager implements PageStore {
             acquireLock(channel);
             writeFully(channel, ByteBuffer.wrap(bytes), 0);
             channel.force(true);
-            DiskManager manager = new DiskManager(absolute, channel, header);
+            Path canonical = absolute.toRealPath();
+            DiskManager manager = new DiskManager(canonical, channel, header);
+            OPEN_FILES.add(canonical);
             success = true;
             return manager;
         } finally {
@@ -49,9 +58,13 @@ public final class DiskManager implements PageStore {
     }
 
     /** Opens only an existing, recognized binary file; never converts text data. */
-    public static DiskManager open(Path path) throws IOException {
+    public static synchronized DiskManager open(Path path) throws IOException {
         Objects.requireNonNull(path, "path");
-        Path absolute = path.toAbsolutePath().normalize();
+        Path absolute = path.toRealPath();
+        for (Path existing : OPEN_FILES) {
+            if (Files.isSameFile(absolute, existing))
+                throw new IOException("Table file is already open in this process");
+        }
         FileChannel channel = FileChannel.open(absolute, StandardOpenOption.READ, StandardOpenOption.WRITE);
         boolean success = false;
         try {
@@ -60,6 +73,7 @@ public final class DiskManager implements PageStore {
             byte[] bytes = new byte[StorageConstants.PAGE_SIZE];
             readFully(channel, ByteBuffer.wrap(bytes), 0);
             DiskManager manager = new DiskManager(absolute, channel, TableFileHeader.decode(bytes));
+            OPEN_FILES.add(absolute);
             success = true;
             return manager;
         } finally {
@@ -145,6 +159,9 @@ public final class DiskManager implements PageStore {
             else failure.addSuppressed(e);
         } finally {
             closed = true;
+            synchronized (DiskManager.class) {
+                OPEN_FILES.remove(path);
+            }
         }
         if (failure != null) throw failure;
     }
