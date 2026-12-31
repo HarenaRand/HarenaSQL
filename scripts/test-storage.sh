@@ -10,9 +10,12 @@ else
     JAVAC=javac
 fi
 mkdir -p "$ROOT/build/tests"
-"$JAVAC" -encoding UTF-8 -cp "$ROOT/build/classes" -d "$ROOT/build/tests" "$ROOT/tests/StoragePart1Test.java"
+"$JAVAC" -encoding UTF-8 -cp "$ROOT/build/classes" -d "$ROOT/build/tests" \
+    "$ROOT/tests/StoragePart1Test.java" "$ROOT/tests/StoragePart2Test.java"
 STORAGE_TEST_DIR=$(mktemp -d)
 trap 'rm -rf "$STORAGE_TEST_DIR"' EXIT HUP INT TERM
 cd "$STORAGE_TEST_DIR"
 "$JAVA" -Dfile.encoding=UTF-8 -cp "$ROOT/build/classes:$ROOT/build/tests:." StoragePart1Test
 "$JAVA" -Dfile.encoding=UTF-8 -cp "$ROOT/build/classes:$ROOT/build/tests:." StoragePart1Test persist
+"$JAVA" -Dfile.encoding=UTF-8 -cp "$ROOT/build/classes:$ROOT/build/tests:." StoragePart2Test
+"$JAVA" -Dfile.encoding=UTF-8 -cp "$ROOT/build/classes:$ROOT/build/tests:." StoragePart2Test persist

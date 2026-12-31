@@ -15,7 +15,7 @@ import java.util.Objects;
  * data page N is at N * PAGE_SIZE. No SQL, tuple interpretation, or cache here.
  * Public I/O operations are serialized within this manager.
  */
-public final class DiskManager implements AutoCloseable {
+public final class DiskManager implements PageStore {
     private final Path path;
     private final FileChannel channel;
     private final TableFileHeader header;
